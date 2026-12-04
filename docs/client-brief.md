@@ -1,6 +1,14 @@
 # Client Brief: Self-Hosted n8n for a Small Design Studio
 
-*Fictional client for a learning/portfolio project. Version 1, 2026-12-01.*
+*Fictional client for a learning/portfolio project. Version 2, 2026-12-04.*
+
+## 0. Client profile
+
+- **Name:** Pixel & Pine Studio (fictional)
+- **Location:** Lviv, Ukraine; clients in EU
+- **Contact:** studio owner, non-technical, wants "set up once and forget"
+- **Volume:** ~40-60 form requests per month
+- **Tools today:** website (Tilda), Google Workspace, Telegram group for the team
 
 ## 1. Client
 
