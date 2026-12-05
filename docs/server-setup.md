@@ -124,3 +124,109 @@ Members of the `docker` group have effectively root access; only trusted users s
 - Paste multi-line commands in small blocks; a garbled paste can silently skip steps.
 - When the SSH key is accepted, the client asks for the key passphrase, not the account password.
 - Keyboard layout matters when typing a passphrase (it is not echoed).
+
+## Stage 3 - n8n deployment (Docker Compose + nginx + HTTPS)
+
+Placeholders: `<N8N_HOST>` is the public hostname (for example `workflows.example.com`).
+
+### Architecture
+
+```
+Internet -> nginx (host, 80/443, TLS from certbot) -> 127.0.0.1:5678 -> n8n container -> postgres container
+```
+
+- Only nginx is reachable from outside (UFW allows 22, 80, 443).
+- n8n is published on `127.0.0.1:5678` only, so Docker does not bypass the firewall.
+- PostgreSQL has no published port at all.
+
+### 1. DNS
+
+Create an `A` record for `<N8N_HOST>` pointing to the server IP.
+If the zone is on Cloudflare, set the record to **DNS only** (not proxied), so Let's Encrypt can reach the server and WebSockets are not affected.
+
+Check from outside your network:
+
+```bash
+nslookup <N8N_HOST> 1.1.1.1
+```
+
+### 2. Project files on the server
+
+```bash
+mkdir -p ~/n8n && cd ~/n8n
+# docker-compose.yml and .env.example come from the repository (deploy/)
+cp .env.example .env
+```
+
+Fill in `.env` (never commit it). Generate secrets without printing them:
+
+```bash
+sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(openssl rand -hex 24)|" .env
+sed -i "s|^N8N_ENCRYPTION_KEY=.*|N8N_ENCRYPTION_KEY=$(openssl rand -hex 32)|" .env
+chmod 600 .env
+```
+
+Store both secrets in a password manager. Without `N8N_ENCRYPTION_KEY`, saved credentials cannot be restored from a backup.
+Set `N8N_HOST=<N8N_HOST>` and `TIMEZONE` in `.env`.
+
+### 3. Start n8n and PostgreSQL
+
+```bash
+docker compose up -d
+docker compose ps
+```
+
+Expected: `n8n` is `Up`, `postgres` is `healthy`, and no "variable is not set" warnings.
+
+### 4. nginx and HTTPS
+
+```bash
+sudo apt install -y nginx certbot python3-certbot-nginx
+sudo nano /etc/nginx/conf.d/n8n.conf     # content: deploy/nginx/n8n.conf with the real hostname
+sudo nginx -t
+sudo systemctl reload nginx
+sudo certbot --nginx -d <N8N_HOST>
+sudo certbot renew --dry-run
+```
+
+The nginx config proxies to `127.0.0.1:5678`, forwards the `Upgrade`/`Connection` headers (WebSocket) and sets `X-Forwarded-*` headers. n8n runs with `N8N_PROXY_HOPS=1` and `WEBHOOK_URL=https://<N8N_HOST>/`.
+
+### 5. First start
+
+1. Open `https://<N8N_HOST>` and create the owner account.
+2. Note the n8n version and pin it in `.env` (`N8N_VERSION=<x.y.z>`), then run `docker compose up -d`.
+3. Reboot the server and confirm that everything comes back without manual steps:
+
+```bash
+sudo reboot
+# after login
+cd ~/n8n && docker compose ps
+```
+
+### Troubleshooting notes
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `variable is not set` warnings, empty image tag | Values were edited in `.env.example`, there was no `.env` | Create `.env` from the example and fill it in; keep the example free of secrets |
+| `nginx -t`: `unknown directive " "` | Non-breaking spaces came with the pasted text | `sudo sed -i 's/\xC2\xA0/ /g' /etc/nginx/conf.d/n8n.conf` |
+| Browser: `ERR_SSL_UNRECOGNIZED_NAME_ALERT` while public DNS is correct | Split DNS: a local DNS server (AdGuard) answered with another internal host | Add a specific DNS rewrite for the hostname (see below) |
+| `ssh` asks for the key passphrase repeatedly | Wrong passphrase or keyboard layout | Check the key with `ssh-keygen -y -f <key>` |
+
+### Note on split DNS (home / office networks)
+
+If the local network uses its own DNS server (AdGuard Home, Pi-hole, router DNS) with a wildcard rule such as `*.example.com -> internal host`, a new subdomain that should point to an external VPS resolves to the internal host instead. The public DNS can be correct while the local one is not.
+
+How to detect it:
+
+```bash
+nslookup <N8N_HOST>             # uses the local DNS
+nslookup <N8N_HOST> 1.1.1.1     # uses public DNS
+```
+
+If the answers differ, add an explicit rewrite for `<N8N_HOST>` in the local DNS (a specific name should take priority over a wildcard) and flush the client's DNS cache (`ipconfig /flushdns`).
+The same check is useful when onboarding a client with a corporate network.
+
+### Security reminders
+
+- Never paste secrets, tokens or the contents of `.env` into chats, tickets or screenshots. If a secret was exposed, regenerate it before the first start.
+- `.env.example` contains only placeholders; real values live only in `.env` on the server and in the password manager.
