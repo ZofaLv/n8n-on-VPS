@@ -1,6 +1,6 @@
 # n8n + PostgreSQL, behind nginx running on the host (TLS via certbot).
 # n8n listens only on 127.0.0.1:5678 so Docker does not expose it past the firewall.
-# NOTE: drafted, not yet tested on the server.
+# Tested with n8n 3.4.5 and postgres:16-alpine.
 
 services:
   postgres:
@@ -36,7 +36,7 @@ services:
       N8N_HOST: ${N8N_HOST}
       N8N_PROTOCOL: https
       N8N_PORT: 5678
-      WEBHOOK_URL: https://${N8N_HOST}/
+      N8N_WEBHOOK_URL: https://${N8N_HOST}/
       N8N_PROXY_HOPS: 1
       N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
       GENERIC_TIMEZONE: ${TIMEZONE}
