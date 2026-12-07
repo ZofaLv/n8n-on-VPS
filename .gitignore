@@ -1,3 +1,6 @@
 .env
 *.log
 n8n_data/
+backups/
+*.sql.gz
+n8n-*.tar.gz
