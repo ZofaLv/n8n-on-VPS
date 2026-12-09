@@ -26,7 +26,7 @@ cd ~/n8n && docker compose up -d --force-recreate
 docker inspect n8n-n8n-1 --format '{{.HostConfig.LogConfig}}'   # max-file:3 max-size:10m
 ```
 
-**Disk alert.** Telegram credentials live outside the repository in `~/.config/n8n-alert.env` (mode `600`):
+**Disk alert.** Telegram credentials live outside the repository in `~/.config/n8n-alert.env` (mode `600`). Create it with `mkdir -p ~/.config && nano ~/.config/n8n-alert.env`; use `NAME=value` with no spaces around `=`:
 
 ```
 TG_TOKEN=<BOT_TOKEN>

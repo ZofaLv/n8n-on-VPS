@@ -13,9 +13,15 @@ Placeholders: `<SERVER_IP>` is the server's public IPv4 address, `<KEY>` is the 
 | OS | Ubuntu 24.04 LTS |
 | Virtualization | KVM (checked with `hostnamectl`) |
 
+> **New server or recovery?** For a new client follow stages 2 and 3 below. To rebuild an existing server after a loss, follow stage 2, then [backup-restore.md → Recovery on a new server](backup-restore.md#recovery-on-a-new-server) instead of stage 3: stage 3 generates new secrets, and the restored credentials only work with the original `N8N_ENCRYPTION_KEY`.
+
 ## Stage 2 - Server and basic security
 
+Tested twice: first setup on 2026-12-05 and a full rebuild on 2026-12-09 (stage 2 took about 25 minutes).
+
 ### 1. SSH key (on the local machine, Windows PowerShell)
+
+Skip if you already have a key for this server (for example when rebuilding it).
 
 ```powershell
 ssh-keygen -t ed25519 -C "n8n-vps"
@@ -24,6 +30,8 @@ ssh-keygen -t ed25519 -C "n8n-vps"
 - The private key never leaves the local machine and is never committed to Git.
 - The key is protected with a passphrase stored in a password manager.
 - This key is separate from any GitHub access.
+- If the provider can add an SSH key when installing the OS (Hostiko: **Спосіб входу → SSH-ключі**), paste the `.pub` content there. Root login then works with the key from the first minute.
+- After reinstalling the OS on the same IP, remove the old host fingerprint first, otherwise SSH refuses to connect: `ssh-keygen -R <SERVER_IP>`. Do this only when you reinstalled the server yourself; otherwise the warning can mean a real attack.
 
 ### 2. Check virtualization
 
@@ -40,6 +48,8 @@ Expected: `kvm`, so Docker is supported.
 apt update && apt upgrade -y
 reboot
 ```
+
+On a fresh server `apt` may print `Waiting for cache lock` while the provider's first-boot upgrade or `unattended-upgrades` is running. Wait; do not delete lock files.
 
 ### 4. Non-root user with sudo and key login
 
@@ -61,12 +71,10 @@ ssh -i $env:USERPROFILE\.ssh\<KEY> deploy@<SERVER_IP>
 
 ### 5. SSH hardening
 
-File `/etc/ssh/sshd_config.d/00-hardening.conf` (the `00-` prefix makes it win over other drop-ins, because the first value found is used):
+Create `/etc/ssh/sshd_config.d/00-hardening.conf` (the `00-` prefix makes it win over the provider's drop-ins such as `50-cloud-init.conf`, because the first value found is used):
 
-```
-PasswordAuthentication no
-PermitRootLogin no
-PubkeyAuthentication yes
+```bash
+printf 'PasswordAuthentication no\nPermitRootLogin no\nPubkeyAuthentication yes\n' | sudo tee /etc/ssh/sshd_config.d/00-hardening.conf
 ```
 
 ```bash
@@ -83,7 +91,8 @@ Always verify login in a second terminal before closing the first one.
 sudo ufw allow OpenSSH
 sudo ufw allow 80/tcp
 sudo ufw allow 443/tcp
-sudo ufw enable
+sudo ufw show added          # must list OpenSSH before enabling
+sudo ufw --force enable      # --force: no y/n prompt, so the block can be pasted at once
 sudo ufw status
 ```
 
@@ -93,8 +102,10 @@ Note: ports published by Docker bypass UFW. In this project only the reverse pro
 
 ```bash
 sudo apt install -y unattended-upgrades
-sudo dpkg-reconfigure -plow unattended-upgrades
+cat /etc/apt/apt.conf.d/20auto-upgrades     # both values "1"; Ubuntu cloud images usually have this already
 ```
+
+If the file is missing: `sudo dpkg-reconfigure -plow unattended-upgrades` and answer **Yes**.
 
 ### 8. Docker (official repository)
 

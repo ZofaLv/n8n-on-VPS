@@ -58,6 +58,17 @@ In the reference setup `<BACKUP_TARGET>` is a folder on a ZFS mirror (with autom
 
 ## Restore
 
+**On a new server, first copy the backup files to `~/backups`.** The offsite key is read-only, so upload from a computer that has a copy (or first download one from the backup server):
+
+```
+# from your computer (PowerShell), whole folder
+scp -r -i <YOUR_KEY> <LOCAL_COPY>\backups deploy@<SERVER_IP>:~/
+# on the server
+chmod 700 ~/backups && chmod 600 ~/backups/*
+```
+
+For a real recovery use the folder `~/n8n` (volume `n8n_n8n_data`) and skip everything marked *test only*.
+
 The same steps work for a real recovery on a new server and for a test next to the running instance. For a test, use a different folder (the folder name becomes the Compose project name, so volumes do not clash) and a different local port.
 
 ```
@@ -82,7 +93,7 @@ gunzip -c ~/backups/n8n-db-$TS.sql.gz | \
   docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -q -v ON_ERROR_STOP=1' > /dev/null && echo DB OK
 ```
 
-**Test restore only:** deactivate all workflows before starting n8n, otherwise the copy runs schedules and sends real messages with the real credentials:
+**Test only:** deactivate all workflows before starting n8n, otherwise the copy runs schedules and sends real messages with the real credentials:
 
 ```
 docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDATE workflow_entity SET active = false"'
@@ -90,7 +101,7 @@ docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB
 docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDATE workflow_entity SET \"activeVersionId\" = NULL"'
 ```
 
-To open a test copy over `http://localhost` (no TLS), add `N8N_SECURE_COOKIE: "false"` to the n8n `environment` block. Do not use this in production.
+*Test only:* to open a test copy over `http://localhost` (no TLS), add `N8N_SECURE_COOKIE: "false"` to the n8n `environment` block. Do not use this in production.
 
 ```
 # 5. Start n8n
@@ -105,7 +116,31 @@ ssh -i <YOUR_KEY> -L 5679:127.0.0.1:5679 deploy@<SERVER_IP>
 # then browse to http://localhost:5679
 ```
 
-For a real recovery on a new server, also put the nginx config from the config archive in `/etc/nginx/conf.d/`, issue the certificate with certbot, and point DNS to the new server (see [server-setup.md](server-setup.md)).
+For a real recovery on a new server, continue with [Recovery on a new server](#recovery-on-a-new-server).
+
+### Recovery on a new server
+
+Tested on 2026-12-09: OS reinstalled, server rebuilt from this repository and restored from the backup in **1 h 10 min** (n8n downtime 51 min by the uptime monitor).
+
+After stage 2 of [server-setup.md](server-setup.md) and the restore steps above (in `~/n8n`, workflows stay active):
+
+1. **nginx and HTTPS.** Use the template from the repository, **not** `n8n.conf` from the config archive: certbot changed that copy and it points to certificates that do not exist on the new server, so `nginx -t` fails.
+   ```
+   sudo apt install -y nginx certbot python3-certbot-nginx
+   sed 's/workflows.example.com/<N8N_HOST>/g' n8n.conf | sudo tee /etc/nginx/conf.d/n8n.conf > /dev/null   # deploy/nginx/n8n.conf copied to the server
+   sudo nginx -t && sudo systemctl reload nginx
+   sudo certbot --nginx -d <N8N_HOST>
+   sudo certbot renew --dry-run
+   ```
+   If the IP changed, update the DNS `A` record first.
+2. **Scripts and cron.** Copy `backup/` and `monitoring/` from the repository to `~/n8n/`, then:
+   ```
+   chmod 700 ~/n8n/backup/backup.sh ~/n8n/monitoring/disk-alert.sh
+   crontab ~/backups/crontab.txt      # saved before the rebuild with: crontab -l > ~/backups/crontab.txt
+   ```
+3. **Docker log rotation** and **disk alert**: see [maintenance-checklist.md](maintenance-checklist.md) (`~/.config` does not exist on a new server: `mkdir -p ~/.config`).
+4. **Offsite key.** Add the restricted `homelab-backup-pull` line to `~/.ssh/authorized_keys` again. On the backup server run `ssh-keygen -R <SERVER_IP>` and one manual pull.
+5. **Backup.** Run `~/n8n/backup/backup.sh` once by hand.
 
 ### Verify
 
@@ -132,4 +167,5 @@ docker volume ls | grep restore-test   # should print nothing
 
 | Date | Backup used | Result |
 | --- | --- | --- |
-| 2026-12-07 | `20261207-223001` | Full restore next to production. Workflows, credentials and executions intact. |
+| 2026-12-09 | `20261209-230405` | Full rebuild of the production server after OS reinstall: 1 h 10 min, downtime 51 min. Lead webhook test passed. |
+| 2026-12-07 | `20261207-223001` | Full restore next to production. Workflows, credentials and executions intact. Offsite copy checksums (sha256) matched the VPS originals. |
