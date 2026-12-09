@@ -154,8 +154,8 @@ nslookup <N8N_HOST> 1.1.1.1
 
 ```bash
 mkdir -p ~/n8n && cd ~/n8n
-# docker-compose.yml and .env.example come from the repository (deploy/)
-cp .env.example .env
+# copy deploy/docker-compose.yml and deploy/env.example from the repository here
+cp env.example .env
 ```
 
 Fill in `.env` (never commit it). Generate secrets without printing them:
@@ -189,7 +189,7 @@ sudo certbot --nginx -d <N8N_HOST>
 sudo certbot renew --dry-run
 ```
 
-The nginx config proxies to `127.0.0.1:5678`, forwards the `Upgrade`/`Connection` headers (WebSocket) and sets `X-Forwarded-*` headers. n8n runs with `N8N_PROXY_HOPS=1` and `WEBHOOK_URL=https://<N8N_HOST>/`.
+The nginx config proxies to `127.0.0.1:5678`, forwards the `Upgrade`/`Connection` headers (WebSocket) and sets `X-Forwarded-*` headers. n8n runs with `N8N_PROXY_HOPS=1` and `N8N_WEBHOOK_URL=https://<N8N_HOST>/`.
 
 ### 5. First start
 
